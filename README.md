@@ -123,3 +123,68 @@ contribute. One high-to-low order is shared across all headings, both speeds,
 and both Hz/normalized views. Raw Hz determines ranking, with cluster ID
 breaking ties. The sorted rates, IDs, and exposure are saved in
 populationHeatmapSettings inside motion_psths.mat.
+
+## Baseline-subtracted responses
+
+The Baseline-subtracted heatmaps and units-by-heading matrices section of
+make_motion_psths.m uses the last second before each measured motion onset as
+that trial's baseline: [onset-1, onset). It subtracts this trial rate from
+each PSTH bin before averaging all 30 repeats for a heading/speed. The saved
+50 baseline bins are checked against a fresh exact count from original
+session-local spike times for every unit and trial.
+
+The units-by-heading summary is the mean across trials of
+(spikes during measured motion / measured motion duration) minus that trial's
+baseline rate. Motion intervals are half-open [onset, offset), preserving the
+shorter measured periods. All 131 units and all 480 trials are retained.
+
+Four new plots are saved in the existing heatmaps folder:
+- population_baseline_subtracted_90_cm_s.png
+- population_baseline_subtracted_180_cm_s.png
+- units_by_heading_baseline_subtracted_90_cm_s.png
+- units_by_heading_baseline_subtracted_180_cm_s.png
+
+Red indicates increased firing, blue decreased firing, and white zero change.
+Values are Hz without peak normalization or smoothing. Time-course maps share
+one symmetric color scale across speeds; condition matrices share another.
+All new figures retain the prior pooled-motion-rate row order, so the same
+unit occupies the same row throughout. Headings remain in original degrees;
+the mouse faces 180 degrees.
+
+Trial baselines, exact motion rates, corrected time-course means/SEMs,
+condition changes/SEMs, row order, and plotting settings are appended as
+baselineAnalysis in motion_psths.mat. Arrays retain the source unit order;
+rowOrder and plotUnitIDs describe the plotted order. The condition arrays
+have dimensions units x heading x speed, and the time-course arrays have
+dimensions units x heading x speed x time-bin. Displayed changes are descriptive
+means, not significance classifications.
+
+## Per-unit heading overlays
+
+Immediately after each unit's original eight-heading PSTH figure is saved,
+make_motion_psths creates a second figure with all eight mean PSTHs overlaid.
+Each heading has its own color, identical across all units and both speed
+panels. The 90 and 180 cm/s panels share that unit's original firing-rate scale.
+
+These are raw mean firing rates in Hz (20 ms bins, no smoothing), with a heading
+legend and the same -1 to +3 s motion-aligned window. The original per-heading
+figures retain SEM shading; the overlay figures show mean curves. Solid black
+marks motion onset, and dashed black marks mean measured motion offset for
+that speed. Mouse forward remains 180 degrees; heading labels are unchanged.
+
+New images are saved as motion_psths/unit_overlays/unit_XXXX_overlay.png.
+Overlays can be generated from the existing meanRate_Hz data without recounting
+spikes or changing any saved PSTH values.
+
+## Gaussian-smoothed unit overlays
+
+Immediately after each unsmoothed heading overlay, the script saves a Gaussian
+version in motion_psths/unit_overlays_gaussian/unit_XXXX_overlay_gaussian.png.
+The Gaussian standard deviation is 40 ms (2 bins at 20 ms/bin), truncated at
++/-4 sigma. The kernel sums to one; convolution is renormalized at the time
+window boundaries to avoid depressing edge values. Current heading colors,
+speed panels, and the original per-unit axis limits are preserved.
+Only displayed mean curves are smoothed; saved counts, original PSTH rates,
+and unsmoothed figures remain unchanged. The symmetric Gaussian can spread
+responses across onset/offset, so these plots are for response comparison,
+not precise onset-latency estimation. gaussianSigma_s controls the width.

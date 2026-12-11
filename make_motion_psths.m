@@ -10,6 +10,7 @@ resultDir=fullfile(repoDir,'results','m002_20260925');
 timingFile=fullfile(resultDir,'photodiode','photodiode_review.mat');
 outDir=fullfile(resultDir,'motion_psths');
 unitDir=fullfile(outDir,'units'); if ~isfolder(unitDir), mkdir(unitDir); end
+overlayDir=fullfile(outDir,'unit_overlays'); if ~isfolder(overlayDir), mkdir(overlayDir); end
 
 % Good-unit definition: same KSLabel list as RF mapping.
 labelFile=fullfile(neuralDir,'cluster_KSLabel.tsv');
@@ -151,9 +152,108 @@ for u=1:nUnits
     title(layout,sprintf('m002 | 2026-09-25 | Cluster %d | KSLabel: good | Mouse facing 180 deg\n20 ms bins, no smoothing | Mean +/- SEM | Solid: motion onset; dashed: mean motion offset',unitIDs(u)));
     exportgraphics(fig,fullfile(unitDir,sprintf('unit_%04d.png',unitIDs(u))),'Resolution',130);
     close(fig);
+
+    % BEGIN heading-overlay plot
+    % Eight mean PSTHs in consistent heading colors; separate speed panels.
+
+    headingColors = [
+        0.05 0.15 0.45; % dark blue
+        0.15 0.45 0.85; % med blue
+        0.35 0.10 0.55; % dark purple
+        0.85 0.15 0.20; % med red
+        0.50 0.05 0.10; % dark red
+        0.98 0.55 0.55; % light red
+        0.75 0.55 0.92; % light purple
+        0.55 0.80 0.98; % light blue
+    ];
+
+    % headingColors=[0.000 0.447 0.741;0.850 0.325 0.098;0.929 0.694 0.125; ...
+    %     0.494 0.184 0.556;0.466 0.674 0.188;0.301 0.745 0.933; ...
+    %     0.635 0.078 0.184;0.200 0.200 0.200];
+    assert(numel(headings_deg)==size(headingColors,1));
+    fig=figure('Visible','off','Color','w','Position',[40 40 1450 600]);
+    layout=tiledlayout(1,numel(speeds_cm_s),'TileSpacing','compact','Padding','loose');
+    for v=1:numel(speeds_cm_s)
+        ax=nexttile(v); hold(ax,'on'); headingLines=gobjects(numel(headings_deg),1);
+        for h=1:numel(headings_deg)
+            m=reshape(meanRate_Hz(u,h,v,:),1,[]);
+            headingLines(h)=plot(ax,centers_s,m,'Color',headingColors(h,:), ...
+                'LineWidth',1.2,'DisplayName',sprintf('%d deg',headings_deg(h)));
+        end
+        xline(ax,0,'k-','LineWidth',1.0,'HandleVisibility','off');
+        speedRows=trials.Speed_cm_s==speeds_cm_s(v);
+        measuredOffset=mean(trials.MotionOffsetADC_s(speedRows)-trials.MotionOnsetADC_s(speedRows));
+        xline(ax,measuredOffset,'k--','LineWidth',1.0,'HandleVisibility','off');
+        xlim(ax,window_s); ylim(ax,[0 yMax]); xticks(ax,-1:3); grid(ax,'on');
+        xlabel(ax,'Time from motion onset (s)'); ylabel(ax,'Firing rate (Hz)');
+        title(ax,sprintf('%d cm/s | %d trials per heading',speeds_cm_s(v),repeats(1,v)));
+    end
+    headingLegend=legend(ax,headingLines,'Location','eastoutside');
+    headingLegend.Layout.Tile='east'; headingLegend.Title.String='Heading';
+    title(layout,sprintf('m002 | 2026-09-25 | Cluster %d | KSLabel: good | Mouse facing 180 deg\nMean PSTHs | 20 ms bins, no smoothing | Solid: motion onset; dashed: mean motion offset',unitIDs(u)));
+    drawnow;
+    exportgraphics(fig,fullfile(overlayDir,sprintf('unit_%04d_overlay.png',unitIDs(u))),'Resolution',150);
+    close(fig);
+    % END heading-overlay plot
+
+    gaussianOverlayDir=fullfile(outDir,'unit_overlays_gaussian');
+    if ~isfolder(gaussianOverlayDir), mkdir(gaussianOverlayDir); end
+    gaussianSigma_s=0.040; % 40 ms standard deviation; 20 ms bins
+    gaussianSigmaBins=gaussianSigma_s/binWidth_s;
+    gaussianRadius=ceil(4*gaussianSigmaBins);
+    gaussianX=-gaussianRadius:gaussianRadius;
+    gaussianKernel=exp(-0.5*(gaussianX/gaussianSigmaBins).^2);
+    gaussianKernel=gaussianKernel/sum(gaussianKernel);
+    % BEGIN Gaussian heading-overlay plot
+    % Eight mean PSTHs in consistent heading colors; separate speed panels.
+
+    headingColors = [
+        0.05 0.15 0.45; % dark blue
+        0.15 0.45 0.85; % med blue
+        0.35 0.10 0.55; % dark purple
+        0.85 0.15 0.20; % med red
+        0.50 0.05 0.10; % dark red
+        0.98 0.55 0.55; % light red
+        0.75 0.55 0.92; % light purple
+        0.55 0.80 0.98; % light blue
+    ];
+
+    % headingColors=[0.000 0.447 0.741;0.850 0.325 0.098;0.929 0.694 0.125; ...
+    %     0.494 0.184 0.556;0.466 0.674 0.188;0.301 0.745 0.933; ...
+    %     0.635 0.078 0.184;0.200 0.200 0.200];
+    assert(numel(headings_deg)==size(headingColors,1));
+    fig=figure('Visible','off','Color','w','Position',[40 40 1450 600]);
+    layout=tiledlayout(1,numel(speeds_cm_s),'TileSpacing','compact','Padding','loose');
+    for v=1:numel(speeds_cm_s)
+        ax=nexttile(v); hold(ax,'on'); headingLines=gobjects(numel(headings_deg),1);
+        for h=1:numel(headings_deg)
+            m=reshape(meanRate_Hz(u,h,v,:),1,[]);
+            % Symmetric Gaussian, renormalized at window edges to preserve constants.
+            m=conv(m,gaussianKernel,'same')./conv(ones(size(m)),gaussianKernel,'same');
+            headingLines(h)=plot(ax,centers_s,m,'Color',headingColors(h,:), ...
+                'LineWidth',1.2,'DisplayName',sprintf('%d deg',headings_deg(h)));
+        end
+        xline(ax,0,'k-','LineWidth',1.0,'HandleVisibility','off');
+        speedRows=trials.Speed_cm_s==speeds_cm_s(v);
+        measuredOffset=mean(trials.MotionOffsetADC_s(speedRows)-trials.MotionOnsetADC_s(speedRows));
+        xline(ax,measuredOffset,'k--','LineWidth',1.0,'HandleVisibility','off');
+        xlim(ax,window_s); ylim(ax,[0 yMax]); xticks(ax,-1:3); grid(ax,'on');
+        xlabel(ax,'Time from motion onset (s)'); ylabel(ax,'Firing rate (Hz)');
+        title(ax,sprintf('%d cm/s | %d trials per heading',speeds_cm_s(v),repeats(1,v)));
+    end
+    headingLegend=legend(ax,headingLines,'Location','eastoutside');
+    headingLegend.Layout.Tile='east'; headingLegend.Title.String='Heading';
+    title(layout,sprintf('m002 | 2026-09-25 | Cluster %d | KSLabel: good | Mouse facing 180 deg\nMean PSTHs | 20 ms bins, Gaussian sigma = 40 ms | Solid: motion onset; dashed: mean motion offset',unitIDs(u)));
+    drawnow;
+    exportgraphics(fig,fullfile(gaussianOverlayDir,sprintf('unit_%04d_overlay_gaussian.png',unitIDs(u))),'Resolution',150);
+    close(fig);
+    % END Gaussian heading-overlay plot
+
     if mod(u,20)==0 || u==nUnits, fprintf('Plotted unit %d / %d\n',u,nUnits); end
 end
-fprintf('Saved %d unit plots and motion_psths.mat to %s\n',nUnits,outDir);
+fprintf('Saved %d unit plots, %d heading overlays, and motion_psths.mat to %s\n',nUnits,nUnits,outDir);
+
+
 
 %% Population heatmaps from saved PSTH rates
 % Uses saved PSTHs; reads spikes only to rank exact measured motion blocks.
@@ -237,79 +337,135 @@ save(fullfile(outDir,'motion_psths.mat'),'populationHeatmapSettings','-append');
 fprintf('Saved 4 population heatmaps (Hz and unit-normalized, both speeds) to %s\n',heatmapDir);
 
 
-function index=lowerBound(sorted,value)
-% First element >= value; numel+1 if no such element.
-lo=1; hi=numel(sorted)+1;
-while lo<hi
-    mid=floor((lo+hi)/2);
-    if sorted(mid)<value, lo=mid+1; else, hi=mid; end
-end
-index=lo;
+%% Baseline-subtracted heatmaps and units-by-heading matrices
+% Trial baseline is the last stationary second: [motion onset-1, onset).
+% Reuse PSTH counts for time courses; exact measured intervals for matrices.
+base=load(fullfile(outDir,'motion_psths.mat'),'trialCounts','meanRate_Hz','unitIDs', ...
+    'headings_deg','speeds_cm_s','centers_s','edges_s','trials','settings', ...
+    'neuralDir','populationHeatmapSettings');
+baselineWindow_s=[-1 0]; baselineDuration_s=diff(baselineWindow_s);
+nBaseUnits=numel(base.unitIDs); nBaseTrials=height(base.trials);
+nBaseBins=numel(base.centers_s); binWidth_s=base.settings.binWidth_s;
+assert(nBaseUnits==131 && nBaseTrials==480);
+baselineBins=base.edges_s(1:end-1)>=-1-1e-10 & base.edges_s(2:end)<=1e-10;
+assert(nnz(baselineBins)==50 && abs(nnz(baselineBins)*binWidth_s-1)<1e-10);
+baselineTrialRate_Hz=reshape(sum(double(base.trialCounts(:,:,baselineBins)),3), ...
+    nBaseUnits,nBaseTrials)/baselineDuration_s;
+motionDurations_s=base.trials.MotionOffsetADC_s-base.trials.MotionOnsetADC_s;
+assert(all(motionDurations_s>0));
+assert(all(base.trials.MotionOnsetADC_s-1>=base.trials.StationaryOnsetADC_s), ...
+    'Baseline is not wholly inside the stationary phase.');
+baselineBounds=reshape([base.trials.MotionOnsetADC_s-1 base.trials.MotionOnsetADC_s]',[],1);
+motionBounds=reshape([base.trials.MotionOnsetADC_s base.trials.MotionOffsetADC_s]',[],1);
+assert(all(diff(baselineBounds)>0) && all(diff(motionBounds)>0));
+baseSpikes=readNpyNumeric(fullfile(base.neuralDir,'adc_spike_times.npy'));
+baseClusters=readNpyNumeric(fullfile(base.neuralDir,'spike_clusters.npy'));
+assert(numel(baseSpikes)==numel(baseClusters));
+motionTrialRate_Hz=zeros(nBaseUnits,nBaseTrials);
+for u=1:nBaseUnits
+    s=baseSpikes(baseClusters==base.unitIDs(u));
+    % Exclude the final edge explicitly: all intervals are half-open [a,b).
+    during=s(s>=motionBounds(1) & s<motionBounds(end));
+    counts=histcounts(during,motionBounds);
+    motionTrialRate_Hz(u,:)=counts(1:2:end)./motionDurations_s';
+    before=s(s>=baselineBounds(1) & s<baselineBounds(end));
+    baselineCounts=histcounts(before,baselineBounds);
+    assert(isequal(baselineCounts(1:2:end),baselineTrialRate_Hz(u,:)), ...
+        'Raw baseline counts disagree with saved PSTH baseline bins.');
 end
 
-function [values,nValues]=readNpyNumeric(file,indices)
-% Numeric NPY reader. Sparse indices are zero-based flat C-order offsets.
-fid=fopen(file,'r','ieee-le'); assert(fid>=0,'Cannot read %s',file);
-closer=onCleanup(@() fclose(fid));
-magic=fread(fid,6,'*uint8')'; assert(isequal(magic,[147 uint8('NUMPY')]));
-version=fread(fid,2,'*uint8');
-if version(1)==1, len=fread(fid,1,'uint16');
-elseif version(1)==2, len=fread(fid,1,'uint32');
-else, error('Unsupported NPY version'); end
-header=char(fread(fid,len,'*uint8')'); start=ftell(fid);
-shape=regexp(header,'''shape'':\s*\(([^)]*)\)','tokens','once');
-dims=sscanf(strrep(shape{1},',',' '),'%d'); nValues=prod(dims);
-dtype=regexp(header,'''descr'':\s*''([^'']+)''','tokens','once'); dtype=dtype{1};
-assert(ismember(dtype(1),'<|'),'Expected little-endian NPY data.');
-switch dtype(2:end)
-    case 'f8', precision='double'; width=8;
-    case 'f4', precision='single'; width=4;
-    case 'i8', precision='int64'; width=8;
-    case 'i4', precision='int32'; width=4;
-    case 'u8', precision='uint64'; width=8;
-    case 'u4', precision='uint32'; width=4;
-    case 'u1', precision='uint8'; width=1;
-    case 'i1', precision='int8'; width=1;
-    otherwise, error('Unsupported dtype %s',dtype);
-end
-if nargin<2
-    values=fread(fid,nValues,[precision '=>double']); assert(numel(values)==nValues);
-else
-    assert(all(indices>=0 & indices<nValues & mod(indices,1)==0));
-    values=zeros(numel(indices),1);
-    for k=1:numel(indices)
-        assert(fseek(fid,start+width*indices(k),'bof')==0);
-        v=fread(fid,1,[precision '=>double']); assert(isscalar(v)); values(k)=v;
+clear baseSpikes baseClusters
+
+trialMotionChange_Hz=motionTrialRate_Hz-baselineTrialRate_Hz;
+baselineCorrectedMean_Hz=zeros(size(base.meanRate_Hz));
+baselineCorrectedSEM_Hz=baselineCorrectedMean_Hz;
+conditionChange_Hz=zeros(nBaseUnits,numel(base.headings_deg),numel(base.speeds_cm_s));
+conditionChangeSEM_Hz=conditionChange_Hz; conditionBaseline_Hz=conditionChange_Hz;
+conditionRepeats=zeros(numel(base.headings_deg),numel(base.speeds_cm_s));
+for h=1:numel(base.headings_deg)
+    for v=1:numel(base.speeds_cm_s)
+        rows=base.trials.Heading_deg==base.headings_deg(h) & ...
+            base.trials.Speed_cm_s==base.speeds_cm_s(v);
+        conditionRepeats(h,v)=nnz(rows); assert(nnz(rows)==30);
+        conditionBaseline_Hz(:,h,v)=mean(baselineTrialRate_Hz(:,rows),2);
+        conditionChange_Hz(:,h,v)=mean(trialMotionChange_Hz(:,rows),2);
+        conditionChangeSEM_Hz(:,h,v)=std(trialMotionChange_Hz(:,rows),0,2)/sqrt(nnz(rows));
+        for u=1:nBaseUnits
+            trialRate=reshape(double(base.trialCounts(u,rows,:)),nnz(rows),nBaseBins)/binWidth_s;
+            corrected=trialRate-baselineTrialRate_Hz(u,rows)';
+            baselineCorrectedMean_Hz(u,h,v,:)=mean(corrected,1);
+            baselineCorrectedSEM_Hz(u,h,v,:)=std(corrected,0,1)/sqrt(nnz(rows));
+        end
     end
 end
+% Baseline mean must be zero in every unit/condition after subtraction.
+zeroCheck=mean(baselineCorrectedMean_Hz(:,:,:,baselineBins),4);
+assert(max(abs(zeroCheck(:)))<1e-10,'Baseline centering failed.');
+expected=base.meanRate_Hz-reshape(conditionBaseline_Hz,nBaseUnits,8,2,1);
+assert(max(abs(expected(:)-baselineCorrectedMean_Hz(:)))<1e-10, ...
+    'Baseline-corrected time courses disagree with existing PSTH means.');
+assert(all(isfinite(baselineCorrectedMean_Hz(:))) && all(isfinite(conditionChange_Hz(:))));
+baselineRowOrder=base.populationHeatmapSettings.rowOrder;
+assert(isequal(sort(baselineRowOrder(:)),(1:nBaseUnits)'));
+baselineUnitIDs=base.unitIDs(baselineRowOrder);
+assert(isequal(baselineUnitIDs,base.populationHeatmapSettings.unitOrder));
+% A separate symmetric scale for each plot type, shared across both speeds.
+timeLimit=max(abs(baselineCorrectedMean_Hz(:))); if timeLimit==0, timeLimit=1; end
+conditionLimit=max(abs(conditionChange_Hz(:))); if conditionLimit==0, conditionLimit=1; end
+blueWhiteRed=interp1([-1;0;1],[0.10 0.30 0.75;1 1 1;0.75 0.12 0.08],linspace(-1,1,257)');
+baselineTickRows=unique([1:20:nBaseUnits nBaseUnits]);
+heatmapDir=fullfile(outDir,'heatmaps'); if ~isfolder(heatmapDir), mkdir(heatmapDir); end
+for v=1:numel(base.speeds_cm_s)
+    fig=figure('Visible','off','Color','w','Position',[40 40 1550 1250]);
+    layout=tiledlayout(4,2,'TileSpacing','compact','Padding','loose');
+    for h=1:numel(base.headings_deg)
+        ax=nexttile(h);
+        matrix=reshape(baselineCorrectedMean_Hz(baselineRowOrder,h,v,:),nBaseUnits,nBaseBins);
+        imagesc(ax,base.centers_s,1:nBaseUnits,matrix); hold(ax,'on');
+        set(ax,'YDir','reverse'); colormap(ax,blueWhiteRed); clim(ax,[-timeLimit timeLimit]);
+        xline(ax,0,'k-','LineWidth',1.0,'HandleVisibility','off');
+        rows=base.trials.Heading_deg==base.headings_deg(h) & base.trials.Speed_cm_s==base.speeds_cm_s(v);
+        xline(ax,mean(motionDurations_s(rows)),'k--','LineWidth',1.0,'HandleVisibility','off');
+        xlim(ax,[base.edges_s(1) base.edges_s(end)]); ylim(ax,[0.5 nBaseUnits+0.5]);
+        xticks(ax,-1:3); yticks(ax,baselineTickRows); yticklabels(ax,string(baselineUnitIDs(baselineTickRows)));
+        xlabel(ax,'Time from motion onset (s)'); ylabel(ax,'Cluster ID (all 131 good units)');
+        title(ax,sprintf('%d deg | %d cm/s | n = %d trials',base.headings_deg(h),base.speeds_cm_s(v),conditionRepeats(h,v)));
+    end
+    cb=colorbar(ax); cb.Layout.Tile='east'; cb.Label.String='Firing-rate change from trial baseline (Hz)';
+    title(layout,sprintf('m002 | Baseline-subtracted population PSTHs | %d cm/s | Mouse facing 180 deg\nBaseline: last second before motion | 20 ms bins, no smoothing | Same motion-rate order in all panels',base.speeds_cm_s(v)));
+    drawnow;
+    exportgraphics(fig,fullfile(heatmapDir,sprintf('population_baseline_subtracted_%d_cm_s.png',base.speeds_cm_s(v))),'Resolution',150);
+    close(fig);
+
+    fig=figure('Visible','off','Color','w','Position',[60 60 1050 1350]);
+    layout=tiledlayout(1,1,'Padding','loose'); ax=nexttile;
+    matrix=conditionChange_Hz(baselineRowOrder,:,v);
+    assert(isequal(size(matrix),[131 8]));
+    imagesc(ax,1:numel(base.headings_deg),1:nBaseUnits,matrix);
+    set(ax,'YDir','reverse'); colormap(ax,blueWhiteRed); clim(ax,[-conditionLimit conditionLimit]);
+    xticks(ax,1:numel(base.headings_deg)); xticklabels(ax,string(base.headings_deg));
+    matrixTicks=unique([1:10:nBaseUnits nBaseUnits]);
+    yticks(ax,matrixTicks); yticklabels(ax,string(baselineUnitIDs(matrixTicks)));
+    ylabel(ax,'Cluster ID (all 131 good units; same row order as time-course heatmaps)');
+    xlabel(ax,'Stimulus heading (deg)');
+    cb=colorbar(ax); cb.Label.String='Mean motion firing rate minus trial baseline (Hz)';
+    title(layout,sprintf('m002 | Units x heading | %d cm/s | Mouse facing 180 deg\nMean change over the measured motion block | Trial baseline: [-1, 0) s | 30 repeats per heading',base.speeds_cm_s(v)));
+    drawnow;
+    exportgraphics(fig,fullfile(heatmapDir,sprintf('units_by_heading_baseline_subtracted_%d_cm_s.png',base.speeds_cm_s(v))),'Resolution',150);
+    close(fig);
 end
-
-function value=readNpzScalar(file,name)
-% Read the few scalar metadata fields directly from the NPZ ZIP archive.
-archive=java.util.zip.ZipFile(char(file)); cleanup=onCleanup(@() archive.close());
-entry=archive.getEntry([char(name) '.npy']); assert(~isempty(entry));
-stream=archive.getInputStream(entry); streamCleanup=onCleanup(@() stream.close());
-% InputStream.read() is supported by the Java 8 runtime in older MATLAB.
-% These scalar metadata entries are small; read() returns unsigned bytes.
-nBytes=double(entry.getSize()); assert(nBytes>=0 && nBytes<1000000);
-bytes=zeros(1,nBytes,'uint8');
-for k=1:nBytes
-    byte=stream.read(); assert(byte>=0,'Unexpected end of ZIP entry.');
-    bytes(k)=uint8(byte);
-end
-assert(isequal(bytes(1:6),[147 uint8('NUMPY')]) && bytes(7)==1);
-len=double(bytes(9))+256*double(bytes(10)); header=char(bytes(11:10+len));
-data=bytes(11+len:end);
-dtype=regexp(header,'''descr'':\s*''([^'']+)''','tokens','once'); dtype=dtype{1};
-if startsWith(dtype,'<U')
-    text=char(typecast(data,'uint32')); value=string(text(text~=0));
-elseif strcmp(dtype,'<f8'), value=typecast(data,'double');
-elseif strcmp(dtype,'<i4'), value=double(typecast(data,'int32'));
-elseif strcmp(dtype,'<i8'), value=double(typecast(data,'int64'));
-else, error('Unsupported metadata dtype %s',dtype); end
-assert(isscalar(value),'Expected scalar session metadata.');
-end
-
-
-
-
+baselineAnalysis=struct('unitIDs',base.unitIDs,'headings_deg',base.headings_deg, ...
+    'speeds_cm_s',base.speeds_cm_s,'baselineWindow_s',baselineWindow_s, ...
+    'baselineTrialRate_Hz',baselineTrialRate_Hz,'motionTrialRate_Hz',motionTrialRate_Hz, ...
+    'trialMotionChange_Hz',trialMotionChange_Hz,'motionDurations_s',motionDurations_s, ...
+    'timeCourseMean_Hz',baselineCorrectedMean_Hz,'timeCourseSEM_Hz',baselineCorrectedSEM_Hz, ...
+    'conditionBaseline_Hz',conditionBaseline_Hz,'conditionChange_Hz',conditionChange_Hz, ...
+    'conditionChangeSEM_Hz',conditionChangeSEM_Hz,'conditionRepeats',conditionRepeats, ...
+    'rowOrder',baselineRowOrder,'plotUnitIDs',baselineUnitIDs, ...
+    'sortRule',base.populationHeatmapSettings.sortRule, ...
+    'timeCourseColorLimits',[-timeLimit timeLimit],'conditionColorLimits',[-conditionLimit conditionLimit], ...
+    'conditionSummary','mean across trials of (spikes/measured motion duration - that trial baseline Hz)', ...
+    'normalization','none; changes in Hz','timeReference','session_local_adc_seconds');
+save(fullfile(outDir,'motion_psths.mat'),'baselineAnalysis','-append');
+fprintf('Baseline centering maximum absolute mean: %.9g Hz.\n',max(abs(zeroCheck(:))));
+fprintf('Saved 2 baseline-subtracted time heatmaps and 2 units-by-heading matrices to %s\n',heatmapDir);
