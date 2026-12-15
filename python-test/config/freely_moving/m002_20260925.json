@@ -1,0 +1,18 @@
+{
+  "name": "m002_20260925",
+  "day": "R:/Basic_Sciences/Phys/SenzaiLab/Aparna/Data_by_mouse/m002/small-spread-neuropixel-config/2026-09-25",
+  "recording": "20260925_Free-360-withStarsMoving/AD_2026-09-25_14-43-30/Record Node 102/experiment1/recording1",
+  "stimulus": "20260925_Free-360-withStarsMoving/20260925_153207_hyperspace_protocol_1_m002.mat",
+  "pipeline": "ad_session_2026_09_25",
+  "session_number": 2,
+  "session_id": 1,
+  "session_name": "free-360-stars",
+  "probe": "ProbeA",
+  "threshold": 2000,
+  "max_gap_samples": 300,
+  "max_burst_samples": 300,
+  "first_trial_run": 4,
+  "trials": 480,
+  "good_units": 131,
+  "paradigm": "freely_moving"
+}
